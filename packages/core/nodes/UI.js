@@ -21,7 +21,6 @@ import { borderRoundRect } from '../extras/borderRoundRect.js'
 import { clamp } from '../utils.js'
 
 const v1 = new THREE.Vector3()
-const v2 = new THREE.Vector3()
 const v3 = new THREE.Vector3()
 const v4 = new THREE.Vector3()
 const v5 = new THREE.Vector3()
@@ -37,7 +36,6 @@ const m1 = new THREE.Matrix4()
 
 const FORWARD = new THREE.Vector3(0, 0, 1)
 
-const iQuaternion = new THREE.Quaternion(0, 0, 0, 1)
 const iScale = new THREE.Vector3(1, 1, 1)
 
 const isBrowser = typeof window !== 'undefined'
@@ -157,7 +155,7 @@ export class UI extends Node {
         }
         this.ctx.world.stage.octree.insert(this.sItem)
       }
-      this.ctx.world.setHot(this, true)
+      this.ctx.world.graphics.worldUIs.add(this)
     } else {
       // screen-space
       this.canvas.style.position = 'absolute'
@@ -243,7 +241,7 @@ export class UI extends Node {
         this.ctx.world.stage.octree.remove(this.sItem)
         this.sItem = null
       }
-      this.ctx.world.setHot(this, false)
+      this.ctx.world.graphics.worldUIs.delete(this)
     }
     if (this.canvas) {
       this.ctx.world.pointer.ui.removeChild(this.canvas)
@@ -337,80 +335,40 @@ export class UI extends Node {
     if (this.needsRedraw) {
       this.draw()
     }
-    if (didMove) {
-      if (this._space === 'screen' && this.canvas) {
-        this.updateScreenTransform()
-      }
-      // if (this._billboard !== 'none') {
-      //   v1.setFromMatrixPosition(this.matrixWorld)
-      //   v2.setFromMatrixScale(this.matrixWorld)
-      //   this.mesh.matrixWorld.compose(v1, iQuaternion, v2)
-      // } else {
-      //   this.mesh.matrixWorld.copy(this.matrixWorld)
-      //   this.ctx.world.stage.octree.move(this.sItem)
-      // }
-    }
+    if (didMove && this._space === 'screen' && this.canvas) this.updateScreenTransform()
   }
 
-  lateUpdate(delta) {
-    if (this._space === 'world') {
-      const world = this.ctx.world
-      const camera = world.camera
-      const camPosition = v1.setFromMatrixPosition(camera.matrixWorld)
-      const uiPosition = v2.setFromMatrixPosition(this.matrixWorld)
-      const distance = camPosition.distanceTo(uiPosition)
-      // this.mesh.renderOrder = -distance // Same ordering as particles
-
-      const pos = v3
-      const qua = q1
-      const sca = v4
-      this.matrixWorld.decompose(pos, qua, sca)
-      if (this._billboard === 'full') {
-        if (world.xr.session) {
-          // full in XR means lookAt camera (excludes roll)
-          v5.subVectors(camPosition, pos).normalize()
-          qua.setFromUnitVectors(FORWARD, v5)
-          e1.setFromQuaternion(qua)
-          e1.z = 0
-          qua.setFromEuler(e1)
-        } else {
-          // full in desktop/mobile means matching camera rotation
-          qua.copy(world.rig.quaternion)
-        }
+  updateWorldMesh() {
+    const world = this.ctx.world
+    const cameraPosition = v1.setFromMatrixPosition(world.camera.matrixWorld)
+    const position = v3
+    const rotation = q1
+    const scale = v4
+    this.matrixWorld.decompose(position, rotation, scale)
+    if (this._billboard !== 'none') {
+      if (world.xr?.session) {
+        v5.subVectors(cameraPosition, position).normalize()
+        rotation.setFromUnitVectors(FORWARD, v5)
+        e1.setFromQuaternion(rotation)
+        e1.z = 0
+        if (this._billboard === 'y') e1.x = 0
+        rotation.setFromEuler(e1)
       } else if (this._billboard === 'y') {
-        if (world.xr.session) {
-          // full in XR means lookAt camera (only y)
-          v5.subVectors(camPosition, pos).normalize()
-          qua.setFromUnitVectors(FORWARD, v5)
-          e1.setFromQuaternion(qua)
-          e1.x = 0
-          e1.z = 0
-          qua.setFromEuler(e1)
-        } else {
-          // full in desktop/mobile means matching camera y rotation
-          e1.setFromQuaternion(world.rig.quaternion)
-          e1.x = 0
-          e1.z = 0
-          qua.setFromEuler(e1)
-        }
-      }
-      if (this._scaler) {
-        const worldToScreenFactor = world.graphics.worldToScreenFactor
-        const [minDistance, maxDistance, baseScale = 1] = this._scaler
-        const clampedDistance = clamp(distance, minDistance, maxDistance)
-        // calculate scale factor based on the distance
-        // When distance is at min, scale is 1.0 (or some other base scale)
-        // When distance is at max, scale adjusts proportionally
-        let scaleFactor = (baseScale * (worldToScreenFactor * clampedDistance)) / this._size
-        // if (world.xr.session) scaleFactor *= 0.3 // roughly matches desktop fov etc
-        sca.setScalar(scaleFactor)
-      }
-      this.matrixWorld.compose(pos, qua, sca)
-      this.mesh.matrixWorld.copy(this.matrixWorld)
-      if (this.sItem) {
-        world.stage.octree.move(this.sItem)
+        e1.setFromQuaternion(world.rig.quaternion)
+        e1.x = 0
+        e1.z = 0
+        rotation.setFromEuler(e1)
+      } else {
+        rotation.copy(world.rig.quaternion)
       }
     }
+    if (this._scaler) {
+      const [minDistance, maxDistance, baseScale = 1] = this._scaler
+      const distance = clamp(position.distanceTo(cameraPosition), minDistance, maxDistance)
+      scale.setScalar((baseScale * world.graphics.worldToScreenFactor * distance) / this._size)
+    }
+    this.mesh.matrixWorld.compose(position, rotation, scale)
+    if (this.sItem) world.stage.octree.move(this.sItem)
   }
 
   unmount() {
@@ -529,6 +487,7 @@ export class UI extends Node {
       return target
     }
 
+    if (!this.mesh) return null
     const graphics = this.ctx.world.graphics
     const camera = this.ctx.world.camera
     const screenWidth = Math.max(1, graphics?.width || viewport?.offsetWidth || 1)
@@ -554,7 +513,7 @@ export class UI extends Node {
       const [x, y, point] = corners[i]
       point.set(x + this.pivotOffset.x, -y + this.pivotOffset.y, 0)
       point.multiplyScalar(this._size)
-      point.applyMatrix4(this.matrixWorld)
+      point.applyMatrix4(this.mesh.matrixWorld)
       point.project(camera)
       const screenX = (point.x * 0.5 + 0.5) * screenWidth
       const screenY = (1 - (point.y * 0.5 + 0.5)) * screenHeight
