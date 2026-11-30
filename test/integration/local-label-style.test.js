@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { test } from 'vite-plus/test'
 import {
   normalizeLocalLabelStyle,
@@ -135,4 +136,54 @@ test('native labels follow the avatar head, retain identity and cleanly remove b
   assert.equal(labels.speech.children[0].children[1].value.length, 200)
   labels.destroy()
   assert.deepEqual(player.aura.children, [])
+})
+
+test('compact name artwork uses a wider name field and hysteresis while zooming', () => {
+  const frame = style('#ffffff')
+  frame.nameTag.compactImage = 'data:image/svg+xml;charset=utf-8,%3Csvg%20width%3D%221%22%2F%3E'
+  const node = (type, data = {}) => ({
+    type,
+    ...data,
+    position: { x: 0, y: 0, z: 0 },
+    children: [],
+    add(child) {
+      this.children.push(child)
+    },
+    remove(child) {
+      this.children = this.children.filter(c => c !== child)
+    },
+  })
+  const elements = new Array(16).fill(0)
+  const settings = Object.assign(new EventEmitter(), { playerNametagScale: 1 })
+  const actor = {
+    aura: node('group'),
+    world: { settings, camera: { matrixWorld: { elements } } },
+    nametag: { position: { y: 0 } },
+    data: { name: 'MisoAtTheMoonMarket' },
+  }
+  const labels = createPlayerLabelNodes(node, actor, normalizeLocalLabelStyle(frame))
+  const [art, holder] = labels.name.children
+  const original = art.src
+  elements[14] = 5
+  labels.updateDistance()
+  assert.notEqual(art.src, original)
+  assert.equal(holder.left, 73)
+  assert.equal(holder.width, 228)
+  elements[14] = 2.7
+  labels.updateDistance()
+  assert.equal(holder.width, 228)
+  elements[14] = 2.1
+  labels.updateDistance()
+  assert.equal(art.src, original)
+  assert.equal(holder.width, 186)
+  assert.equal(holder.children[0].value, actor.data.name)
+  elements[14] = 2.3
+  settings.playerNametagScale = 0.75
+  settings.emit('change', { playerNametagScale: { prev: 1, value: 0.75 } })
+  assert.equal(labels.name.scaler[2], 0.6 * 0.75)
+  assert.deepEqual(labels.speech.scaler, [3, 30])
+  labels.updateDistance()
+  assert.equal(holder.width, 228)
+  labels.destroy()
+  assert.equal(settings.listenerCount('change'), 0)
 })

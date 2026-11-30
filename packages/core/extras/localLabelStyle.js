@@ -75,6 +75,8 @@ export function labelName(value) {
 
 export function createPlayerLabelNodes(createNode, player, style) {
   const urls = []
+  const settings = player.world?.settings
+  const nameScaler = () => [3, 24, 0.6 * (settings?.playerNametagScale ?? 1)]
   function source(data) {
     const image = decodeInlineImage(data)
     const url = URL.createObjectURL(new Blob([image.data], { type: image.type }))
@@ -88,14 +90,21 @@ export function createPlayerLabelNodes(createNode, player, style) {
       size: 0.0032,
       res: 2,
       billboard: 'full',
-      scaler: [3, 24, height === 96 ? 0.6 : 0.7],
+      scaler: nameScaler(),
       pivot,
       lit: false,
       pointerEvents: false,
     })
-    root.add(
-      createNode('uiimage', { src: source(image), absolute: true, left: 0, top: 0, width, height, objectFit: 'fill' })
-    )
+    const artwork = createNode('uiimage', {
+      src: source(image),
+      absolute: true,
+      left: 0,
+      top: 0,
+      width,
+      height,
+      objectFit: 'fill',
+    })
+    root.add(artwork)
     const holder = createNode('uiview', {
       absolute: true,
       left: inset,
@@ -114,9 +123,32 @@ export function createPlayerLabelNodes(createNode, player, style) {
     })
     holder.add(text)
     root.add(holder)
-    return { root, text }
+    return { root, text, holder, artwork }
   }
   const name = frame(320, 96, style.nameTag.image, style.nameTag.color, 29, 67)
+  const onSettingsChange = changes => {
+    if (changes.playerNametagScale) name.root.scaler = nameScaler()
+  }
+  settings?.on('change', onSettingsChange)
+  const fullArt = name.artwork.src
+  const smallArt = style.nameTag.compactImage ? source(style.nameTag.compactImage) : null
+  let compact = false
+
+  function fitName() {
+    const value = labelName(player.data.name)
+    const characters = Array.from(value).length
+    let size = compact ? Math.min(29, 390 / Math.max(14, characters)) : Math.min(29, 330 / Math.max(12, characters))
+    const ctx = player.world?.nametags?.ctx
+    if (ctx) {
+      ctx.save()
+      ctx.font = 'bold 29px Arial, sans-serif'
+      const width = ctx.measureText(value).width
+      ctx.restore()
+      if (width > 0) size = Math.min(size, (29 * (name.holder.width - 3)) / width)
+    }
+    name.text.value = value
+    name.text.fontSize = size
+  }
   // Retain the standard bubble's sizing and text flow; only its skin changes.
   const speech = {
     root: createNode('ui', {
@@ -175,14 +207,30 @@ export function createPlayerLabelNodes(createNode, player, style) {
       const y = player.nametag.position.y
       name.root.position.y = y + 0.1
       speech.root.position.y = y + 0.32
-      name.text.value = labelName(player.data.name)
-      name.text.fontSize = Math.min(29, 330 / Math.max(12, Array.from(name.text.value).length))
+      fitName()
     },
+    updateDistance: smallArt
+      ? () => {
+          const cam = player.world.camera.matrixWorld.elements
+          const head = player.aura.position
+          const distance = Math.hypot(head.x - cam[12], head.y + name.root.position.y - cam[13], head.z - cam[14])
+          const [near, far, scale] = name.root.scaler
+          const width = (name.root.width * scale * Math.min(far, Math.max(near, distance))) / Math.max(0.001, distance)
+          const next = width < (compact ? 222 : 202)
+          if (next === compact) return
+          compact = next
+          name.artwork.src = compact ? smallArt : fullArt
+          name.holder.left = compact ? 73 : 67
+          name.holder.width = compact ? 228 : 186
+          fitName()
+        }
+      : null,
     say(message) {
       speech.text.value = String(message)
       speech.root.active = true
     },
     destroy() {
+      settings?.off('change', onSettingsChange)
       player.aura.remove(name.root)
       player.aura.remove(speech.root)
       for (const url of urls) {

@@ -90,6 +90,14 @@ Use the scripting docs for runtime APIs and lifecycle:
 - `docs/scripting/app/App.md`
 - `docs/scripting/world/World.md`
 
+## Player nametag size
+
+`settings.playerNametagScale` in `world.json` sets the displayed width and height
+of overhead player names and their equipped frames. A value of `0.75` displays
+both dimensions at 75% of their usual size. The administrator settings API also
+applies changes to connected players. The default is `1`, including for missing
+values and values other than finite positive numbers.
+
 ## Spatial voice distance
 
 World settings accept `voiceRefDistance` and `voiceRolloffFactor` alongside

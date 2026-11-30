@@ -31,10 +31,7 @@ const PER_ROW = 5
 const PER_COLUMN = 20
 const MAX_INSTANCES = PER_ROW * PER_COLUMN
 
-const defaultQuaternion = new THREE.Quaternion(0, 0, 0, 1)
-const defaultScale = new THREE.Vector3(1, 1, 1)
-
-const v1 = new THREE.Vector3()
+const instancePosition = new THREE.Vector3()
 
 export class Nametags extends System {
   constructor(world) {
@@ -190,6 +187,7 @@ export class Nametags extends System {
   start() {
     this.world.stage.scene.add(this.mesh)
     this.world.on('xrSession', this.onXRSession)
+    this.world.settings.on('change', this.onSettingsChange)
     // Ensure font is loaded before rendering (canvas doesn't wait for fonts)
     document.fonts.load(`800 ${NAME_FONT_SIZE}px Space Mono`).then(() => {
       for (const nametag of this.nametags) {
@@ -199,7 +197,7 @@ export class Nametags extends System {
     })
   }
 
-  add({ name, health }) {
+  add({ name, health, playerLabel = false }) {
     const idx = this.nametags.length
     if (idx >= MAX_INSTANCES) return console.error('nametags: reached max')
 
@@ -213,12 +211,13 @@ export class Nametags extends System {
     coords.setXY(idx, col / PER_ROW, row / PER_COLUMN)
     coords.needsUpdate = true
     // make nametag
-    const matrix = new THREE.Matrix4()
-    matrix.compose(new THREE.Vector3(), defaultQuaternion, defaultScale)
+    const scale = playerLabel ? this.world.settings.playerNametagScale : 1
+    const matrix = new THREE.Matrix4().makeScale(scale, scale, scale)
     const nametag = {
       idx,
       name,
       health,
+      playerLabel,
       matrix,
       move: newMatrix => {
         // copy over just position
@@ -377,5 +376,22 @@ export class Nametags extends System {
 
   onXRSession = session => {
     this.uniforms.uXR.value = session ? 1 : 0
+  }
+
+  onSettingsChange = changes => {
+    if (!changes.playerNametagScale) return
+    const scale = changes.playerNametagScale.value
+    for (const tag of this.nametags) {
+      if (!tag.playerLabel) continue
+      instancePosition.setFromMatrixPosition(tag.matrix)
+      tag.matrix.makeScale(scale, scale, scale).setPosition(instancePosition)
+      this.mesh.setMatrixAt(tag.idx, tag.matrix)
+      this.mesh.instanceMatrix.needsUpdate = true
+    }
+  }
+
+  destroy() {
+    this.world.off('xrSession', this.onXRSession)
+    this.world.settings.off('change', this.onSettingsChange)
   }
 }

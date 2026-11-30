@@ -47,6 +47,7 @@ function getRenderer() {
 export class ClientGraphics extends System {
   constructor(world) {
     super(world)
+    this.worldUIs = new Set()
   }
 
   async init({ viewport }) {
@@ -166,6 +167,13 @@ export class ClientGraphics extends System {
     }
   }
 
+  postLateUpdate() {
+    if (!this.worldUIs.size) return
+    // Stage has committed moving anchors and controls have positioned the camera.
+    this.world.camera.updateWorldMatrix(true, false)
+    for (const ui of this.worldUIs) ui.updateWorldMesh()
+  }
+
   commit() {
     if (this.renderOnDemand) return
     this.render()
@@ -262,6 +270,7 @@ export class ClientGraphics extends System {
   }
 
   destroy() {
+    this.worldUIs.clear()
     this.resizer.disconnect()
     this.viewport.removeChild(this.renderer.domElement)
   }

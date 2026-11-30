@@ -1236,6 +1236,7 @@ export class PlayerLocal extends Entity {
   }
 
   lateUpdate(delta) {
+    this.localLabels?.updateDistance?.()
     if (this._ragdoll) {
       this.cam.position.copy(this.base.position)
       this.cam.position.y += this.camHeight

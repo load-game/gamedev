@@ -17,7 +17,11 @@ export class Nametag extends Node {
 
   mount() {
     if (this.ctx.world.nametags) {
-      this.handle = this.ctx.world.nametags.add({ name: this._label, health: this._health })
+      this.handle = this.ctx.world.nametags.add({
+        name: this._label,
+        health: this._health,
+        playerLabel: this.ctx.entity?.nametag === this,
+      })
       this.handle?.move(this.matrixWorld)
     }
   }
